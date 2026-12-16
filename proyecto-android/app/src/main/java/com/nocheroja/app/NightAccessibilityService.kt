@@ -25,6 +25,11 @@ class NightAccessibilityService : AccessibilityService() {
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(listener)
         Prefs.setOn(this, false)
         OverlayService.refreshTile(this)
+        // Tras reiniciar o reconectarse: recuperar el filtro si toca, cambiando a la capa completa si hay una normal activa
+        if (Prefs.full(this) && Engine.shouldBeOn(this)) {
+            if (OverlayService.running) OverlayService.stop(this)
+            Engine.start(this)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -43,7 +48,7 @@ class NightAccessibilityService : AccessibilityService() {
 
     private fun cleanup() {
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(listener)
-        overlay?.hide()
+        overlay?.hide(animated = false)
         overlay = null
         if (instance === this) instance = null
         Prefs.setOn(this, false)
@@ -51,7 +56,7 @@ class NightAccessibilityService : AccessibilityService() {
     }
 
     fun show(): Boolean = overlay?.show() ?: false
-    fun hide() { overlay?.hide() }
+    fun hide() { overlay?.hide(animated = true) }
     val isShown: Boolean get() = overlay?.isShown == true
 
     companion object {
