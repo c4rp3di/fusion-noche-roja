@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Noche Roja</string>
     <string name="tile_label">Noche roja</string>
+    <string name="a11y_label">Noche Roja (cubrir barras)</string>
+    <string name="a11y_desc">Dibuja el filtro de color también sobre la barra de estado y los botones del sistema. No lee ni recoge nada de la pantalla.</string>
 </resources>
