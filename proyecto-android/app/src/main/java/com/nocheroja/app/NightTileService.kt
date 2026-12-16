@@ -3,7 +3,6 @@ package com.nocheroja.app
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -21,19 +20,13 @@ class NightTileService : TileService() {
     }
 
     private fun toggle() {
-        if (!Settings.canDrawOverlays(this)) {
-            openApp() // falta el permiso "Mostrar sobre otras apps": se concede desde la app
-            return
-        }
-        if (Prefs.isOn(this)) {
-            OverlayService.stop(this)
+        if (Engine.isRunning(this)) {
+            Engine.stop(this)
         } else {
-            Prefs.setOn(this, true)
-            try {
-                OverlayService.start(this)
-            } catch (e: Exception) {
-                Prefs.setOn(this, false)
+            // Sin permiso de superposición ni servicio de accesibilidad: la app guía la concesión
+            if (!Engine.canRun(this) || !Engine.start(this)) {
                 openApp()
+                return
             }
         }
         refresh()
@@ -41,7 +34,7 @@ class NightTileService : TileService() {
 
     private fun refresh() {
         val t = qsTile ?: return
-        val on = Prefs.isOn(this) && Settings.canDrawOverlays(this)
+        val on = Engine.isRunning(this)
         t.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         t.label = getString(R.string.tile_label)
         if (Build.VERSION.SDK_INT >= 29) t.subtitle = if (on) "Activada" else "Apagada"
