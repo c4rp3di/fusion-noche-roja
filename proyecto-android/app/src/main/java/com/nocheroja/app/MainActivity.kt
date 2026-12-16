@@ -3,6 +3,7 @@ package com.nocheroja.app
 import android.Manifest
 import android.app.StatusBarManager
 import android.content.ComponentName
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -88,6 +89,11 @@ private fun Screen(resumeTick: Int) {
 
     var on by remember { mutableStateOf(Engine.isRunning(ctx)) }
     var full by remember { mutableStateOf(Prefs.full(ctx)) }
+    var schedOn by remember { mutableStateOf(Prefs.schedOn(ctx)) }
+    var schedStart by remember { mutableStateOf(Prefs.schedStart(ctx)) }
+    var schedEnd by remember { mutableStateOf(Prefs.schedEnd(ctx)) }
+    var fade by remember { mutableStateOf(Prefs.fade(ctx)) }
+    var restore by remember { mutableStateOf(Prefs.restore(ctx)) }
     var active by remember { mutableStateOf(Prefs.active(ctx)) }
     var prof by remember { mutableStateOf(Prefs.profile(ctx, Prefs.active(ctx))) }
     var names by remember { mutableStateOf(List(Prefs.COUNT) { Prefs.profile(ctx, it).name }) }
@@ -136,6 +142,21 @@ private fun Screen(resumeTick: Int) {
         Prefs.setActive(ctx, i)
         prof = Prefs.profile(ctx, i)
     }
+
+    /** Guarda la programación, recoloca las alarmas y, si ya estamos dentro del tramo, enciende el filtro. */
+    fun applySchedule() {
+        Prefs.setSchedOn(ctx, schedOn)
+        Prefs.setSchedStart(ctx, schedStart)
+        Prefs.setSchedEnd(ctx, schedEnd)
+        Schedule.reschedule(ctx)
+        if (schedOn && Schedule.inWindow(ctx) && !on && Engine.canRun(ctx) && Engine.start(ctx)) on = true
+    }
+
+    fun pickTime(initial: Int, onPicked: (Int) -> Unit) {
+        TimePickerDialog(ctx, { _, h, m -> onPicked(h * 60 + m) }, initial / 60, initial % 60, true).show()
+    }
+
+    fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
     fun activate() {
         if (Engine.start(ctx)) {
@@ -265,7 +286,21 @@ private fun Screen(resumeTick: Int) {
                 valueRange = Prefs.MIN_BRIGHTNESS..1f
             )
             Text(
-                if (effectiveFull) "Bajar el brillo oscurece la pantalla."
+                if (prof.dim >= 0.995f) "Brillo de la pantalla: sin cambios" else "Brillo de la pantalla: ${(prof.dim * 100).toInt()}%",
+                fontWeight = FontWeight.Medium
+            )
+            Slider(
+                value = prof.dim,
+                onValueChange = { edit(prof.copy(dim = if (it >= 0.97f) 1f else it)) },
+                valueRange = 0.01f..1f
+            )
+            Text(
+                "Baja el brillo real de la pantalla mientras el filtro está encendido, para tener aún más oscuridad (no hace falta tocar el brillo del sistema). " +
+                    "Es un valor fijo: en 1 % la pantalla está lo más oscura posible, y si el brillo del sistema ya es menor, este valor lo subiría. Arrastra al máximo para no cambiarlo.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                if (effectiveFull) "Bajar el brillo del filtro oscurece la pantalla."
                 else "En modo normal la intensidad máxima es del 80 %: Android no deja pasar los toques a otras apps si la capa es más opaca. Con el modo completo llega al 95 %. Bajar el brillo oscurece la pantalla.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -314,6 +349,47 @@ private fun Screen(resumeTick: Int) {
                         "Si cierras la app a la fuerza hay que reactivarlo.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        // ---- automatización ----
+        SectionCard("Automatización") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Programar encendido y apagado", fontWeight = FontWeight.Medium)
+                    Text("Todos los días en este horario.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = schedOn, onCheckedChange = { schedOn = it; applySchedule() })
+            }
+            if (schedOn) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = { pickTime(schedStart) { schedStart = it; applySchedule() } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Enciende: ${fmt(schedStart)}") }
+                    OutlinedButton(
+                        onClick = { pickTime(schedEnd) { schedEnd = it; applySchedule() } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Apaga: ${fmt(schedEnd)}") }
+                }
+                Text(
+                    "El tramo puede cruzar la medianoche. Si lo enciendes o apagas a mano, la programación sigue con el siguiente cambio de hora.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Transición suave", fontWeight = FontWeight.Medium)
+                    Text("Fundido de un par de segundos al encender y apagar.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = fade, onCheckedChange = { fade = it; Prefs.setFade(ctx, it) })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Recordar estado tras reiniciar", fontWeight = FontWeight.Medium)
+                    Text("Si estaba encendido al apagar el móvil, vuelve a encenderse. Con programación activa manda el horario.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = restore, onCheckedChange = { restore = it; Prefs.setRestore(ctx, it) })
             }
         }
 
