@@ -43,9 +43,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -83,7 +86,8 @@ private val HUE_PRESETS = listOf("Rojo" to 0f, "Naranja" to 20f, "Ámbar" to 38f
 private fun Screen(resumeTick: Int) {
     val ctx = LocalContext.current
 
-    var on by remember { mutableStateOf(Prefs.isOn(ctx)) }
+    var on by remember { mutableStateOf(Engine.isRunning(ctx)) }
+    var full by remember { mutableStateOf(Prefs.full(ctx)) }
     var active by remember { mutableStateOf(Prefs.active(ctx)) }
     var prof by remember { mutableStateOf(Prefs.profile(ctx, Prefs.active(ctx))) }
     var names by remember { mutableStateOf(List(Prefs.COUNT) { Prefs.profile(ctx, it).name }) }
@@ -96,16 +100,26 @@ private fun Screen(resumeTick: Int) {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
+    val a11yConnected = remember(resumeTick, localTick) { Engine.fullAvailable() }
+    val a11yEnabled = remember(resumeTick, localTick) { isA11yEnabled(ctx) }
+    val effectiveFull = full && a11yConnected
+    val canActivate = canOverlay || a11yConnected
+    val maxI = if (effectiveFull) Prefs.MAX_INTENSITY_FULL else Prefs.MAX_INTENSITY_STD
     val batteryOk = remember(resumeTick, localTick) {
         try { ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName) }
         catch (e: Exception) { false }
+    }
+
+    LaunchedEffect(resumeTick) {
+        delay(800)
+        localTick++
     }
 
     // Refleja en la pantalla cambios hechos desde el tile o la notificación
     DisposableEffect(Unit) {
         val sp = Prefs.sp(ctx)
         val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == Prefs.K_ON) on = Prefs.isOn(ctx)
+            if (key == Prefs.K_ON) on = Engine.isRunning(ctx)
         }
         sp.registerOnSharedPreferenceChangeListener(l)
         onDispose { sp.unregisterOnSharedPreferenceChangeListener(l) }
@@ -124,14 +138,11 @@ private fun Screen(resumeTick: Int) {
     }
 
     fun activate() {
-        Prefs.setOn(ctx, true)
-        on = true
-        try {
-            OverlayService.start(ctx)
-        } catch (e: Exception) {
-            Prefs.setOn(ctx, false)
+        if (Engine.start(ctx)) {
+            on = true
+        } else {
             on = false
-            message = "No se pudo iniciar el filtro: ${e.message}"
+            message = "No se pudo iniciar el filtro. Revisa los permisos."
         }
     }
 
@@ -151,7 +162,7 @@ private fun Screen(resumeTick: Int) {
         if (on) {
             OverlayService.stop(ctx)
             on = false
-        } else if (!notifOk) {
+        } else if (!effectiveFull && !notifOk) {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             activate()
@@ -175,11 +186,11 @@ private fun Screen(resumeTick: Int) {
         // ---- interruptor principal ----
         Button(
             onClick = { toggle() },
-            enabled = canOverlay,
+            enabled = canActivate,
             modifier = Modifier.fillMaxWidth().height(64.dp)
         ) { Text(if (on) "Apagar filtro" else "Encender filtro", fontSize = 18.sp) }
-        if (!canOverlay) {
-            Text("Concede «Mostrar sobre otras apps» (abajo) para poder encenderlo.", fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary)
+        if (!canActivate) {
+            Text("Concede «Mostrar sobre otras apps» o activa el servicio de accesibilidad (abajo) para poder encenderlo.", fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary)
         }
 
         // ---- perfiles ----
@@ -243,9 +254,9 @@ private fun Screen(resumeTick: Int) {
         SectionCard("Intensidad y brillo") {
             Text("Intensidad del filtro: ${(prof.intensity * 100).toInt()}%", fontWeight = FontWeight.Medium)
             Slider(
-                value = prof.intensity,
+                value = prof.intensity.coerceAtMost(maxI),
                 onValueChange = { edit(prof.copy(intensity = it)) },
-                valueRange = Prefs.MIN_INTENSITY..Prefs.MAX_INTENSITY
+                valueRange = Prefs.MIN_INTENSITY..maxI
             )
             Text("Brillo del filtro: ${(prof.brightness * 100).toInt()}%", fontWeight = FontWeight.Medium)
             Slider(
@@ -254,7 +265,8 @@ private fun Screen(resumeTick: Int) {
                 valueRange = Prefs.MIN_BRIGHTNESS..1f
             )
             Text(
-                "La intensidad máxima es del 80 %: Android no deja pasar los toques a otras apps si la capa es más opaca. Bajar el brillo oscurece la pantalla.",
+                if (effectiveFull) "Bajar el brillo oscurece la pantalla."
+                else "En modo normal la intensidad máxima es del 80 %: Android no deja pasar los toques a otras apps si la capa es más opaca. Con el modo completo llega al 95 %. Bajar el brillo oscurece la pantalla.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedButton(onClick = {
@@ -262,6 +274,47 @@ private fun Screen(resumeTick: Int) {
                 prof = Prefs.profile(ctx, active)
                 names = names.toMutableList().also { it[active] = prof.name }
             }, modifier = Modifier.fillMaxWidth()) { Text("Restablecer este perfil") }
+        }
+
+        // ---- cobertura: barras del sistema ----
+        SectionCard("Cobertura de pantalla") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Cubrir también la barra de estado y los botones", fontWeight = FontWeight.Medium)
+                    Text(
+                        "Sin esto, Android deja esas zonas sin teñir. Usa un servicio de accesibilidad que solo dibuja el filtro; no lee nada de la pantalla.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = full, onCheckedChange = { v ->
+                    full = v
+                    Prefs.setFull(ctx, v)
+                    if (on) { // reiniciar con la capa del nuevo modo
+                        Engine.stop(ctx)
+                        if (Engine.canRun(ctx) && Engine.start(ctx)) on = true else on = false
+                    }
+                })
+            }
+            Text(
+                when {
+                    effectiveFull -> "Modo actual: completo (cubre barras)."
+                    full && a11yEnabled -> "El servicio está activado pero aún no conectado. Espera unos segundos o desactívalo y vuélvelo a activar."
+                    full -> "Modo actual: normal. Falta activar el servicio de accesibilidad."
+                    else -> "Modo actual: normal (las barras no se tiñen)."
+                },
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary
+            )
+            if (full && !a11yConnected) {
+                Button(onClick = {
+                    ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }, modifier = Modifier.fillMaxWidth()) { Text("Abrir ajustes de accesibilidad") }
+                Text(
+                    "Busca «Noche Roja (cubrir barras)» en «Apps instaladas» o «Servicios descargados» y actívalo. " +
+                        "Si Android lo bloquea («ajuste restringido»): Ajustes de la app → ⋮ arriba a la derecha → «Permitir ajustes restringidos», y vuelve a intentarlo. " +
+                        "Si cierras la app a la fuerza hay que reactivarlo.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         // ---- tile ----
@@ -283,17 +336,22 @@ private fun Screen(resumeTick: Int) {
         SectionCard("Permisos") {
             PermRow(
                 title = "Mostrar sobre otras apps",
-                desc = "Obligatorio: dibuja el filtro sobre el resto de apps.",
-                ok = canOverlay, required = true, actionLabel = "Conceder"
+                desc = "Necesario para el modo normal. No hace falta si usas el servicio de accesibilidad.",
+                ok = canOverlay, required = !a11yConnected, actionLabel = "Conceder"
             ) {
                 ctx.startActivity(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
                 )
             }
+            PermRow(
+                title = "Servicio de accesibilidad",
+                desc = "Recomendado: cubre también la barra de estado y los botones del sistema.",
+                ok = a11yConnected, required = false, actionLabel = "Activar"
+            ) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             if (Build.VERSION.SDK_INT >= 33) {
                 PermRow(
                     title = "Notificaciones",
-                    desc = "Recomendado: aviso del filtro activo con botón para apagarlo.",
+                    desc = "Recomendado en modo normal: aviso del filtro activo con botón para apagarlo.",
                     ok = notifOk, required = false, actionLabel = "Conceder"
                 ) { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
@@ -343,6 +401,14 @@ private fun PermRow(title: String, desc: String, ok: Boolean, required: Boolean,
         }
         if (!ok) OutlinedButton(onClick = onAction) { Text(actionLabel) }
         else Text("Listo", fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary)
+    }
+}
+
+private fun isA11yEnabled(ctx: Context): Boolean {
+    val cn = ComponentName(ctx, NightAccessibilityService::class.java)
+    val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+    return enabled.split(':').any {
+        it.equals(cn.flattenToString(), true) || it.equals(cn.flattenToShortString(), true)
     }
 }
 
