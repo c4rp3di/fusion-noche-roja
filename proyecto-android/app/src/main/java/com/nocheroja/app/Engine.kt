@@ -17,11 +17,11 @@ object Engine {
         NightAccessibilityService.instance?.isShown == true || OverlayService.running
 
     fun start(c: Context): Boolean {
-        return try {
+        val ok = try {
             if (useFull(c)) {
-                val ok = NightAccessibilityService.instance?.show() == true
-                if (ok) { Prefs.setOn(c, true); OverlayService.refreshTile(c) }
-                ok
+                val shown = NightAccessibilityService.instance?.show() == true
+                if (shown) { Prefs.setOn(c, true); OverlayService.refreshTile(c) }
+                shown
             } else if (Settings.canDrawOverlays(c)) {
                 OverlayService.start(c)
                 true
@@ -29,10 +29,21 @@ object Engine {
         } catch (e: Exception) {
             false
         }
+        if (ok) Prefs.setWant(c, true)
+        return ok
     }
 
     fun stop(c: Context) {
+        Prefs.setWant(c, false)
         NightAccessibilityService.instance?.hide()
         OverlayService.stop(c)
+    }
+
+    /** ¿Debería estar encendido ahora? Manda la programación; si no hay, la última intención si "recordar" está activo. */
+    fun shouldBeOn(c: Context): Boolean =
+        if (Prefs.schedOn(c)) Schedule.inWindow(c) else Prefs.restore(c) && Prefs.want(c)
+
+    fun restoreIfNeeded(c: Context) {
+        if (!isRunning(c) && shouldBeOn(c) && canRun(c)) start(c)
     }
 }
