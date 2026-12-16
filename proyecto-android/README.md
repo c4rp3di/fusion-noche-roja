@@ -20,6 +20,12 @@ Android 8+ deja las capas «sobre otras apps» por debajo de la barra de estado 
 Si no está activado, se usa el modo normal automáticamente. En Android 13+ con APK instalado a mano puede hacer falta
 Ajustes de la app → ⋮ → «Permitir ajustes restringidos».
 
+## Automatización y brillo
+- Programación diaria (hora de encendido y de apagado, puede cruzar la medianoche) con alarmas exactas.
+- Transición suave (fundido) al encender y apagar.
+- Recordar el estado tras reiniciar.
+- Brillo de pantalla por perfil: fija el brillo real mientras el filtro está activo (propiedad de brillo de la ventana; se restaura sola al apagar).
+
 ## Notas
 - En modo normal la opacidad máxima es 0,8: Android 12+ bloquea los toques hacia otras apps si una superposición es más opaca.
 - Si el sistema no deja iniciar el servicio desde el tile, el tile abre la app para encenderlo desde allí.
