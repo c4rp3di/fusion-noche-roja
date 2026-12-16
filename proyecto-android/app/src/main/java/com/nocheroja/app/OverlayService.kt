@@ -33,13 +33,15 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         overlay = FilterOverlay(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, Prefs.MAX_INTENSITY_STD)
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(listener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopSelf()
+            Prefs.setWant(this, false)
+            fadeOutAndStop()
             return START_NOT_STICKY
         }
         startInForeground()
@@ -53,7 +55,17 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Fundido de salida y después se cierra el servicio. */
+    fun fadeOutAndStop() {
+        running = false
+        val o = overlay
+        if (o == null) stopSelf() else o.hide(animated = true) { stopSelf() }
+        Prefs.setOn(this, false)
+        refreshTile(this)
+    }
+
     override fun onDestroy() {
+        if (instance === this) instance = null
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(listener)
         overlay?.hide()
         overlay = null
@@ -103,10 +115,12 @@ class OverlayService : Service() {
         }
 
         @Volatile var running = false
+        @Volatile private var instance: OverlayService? = null
 
         fun stop(c: Context) {
             running = false
-            c.stopService(Intent(c, OverlayService::class.java))
+            val inst = instance
+            if (inst != null) inst.fadeOutAndStop() else c.stopService(Intent(c, OverlayService::class.java))
             Prefs.setOn(c, false)
             refreshTile(c)
         }
