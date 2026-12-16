@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -32,7 +31,7 @@ class OverlayService : Service() {
     private var overlay: View? = null
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Prefs.K_INTENSITY || key == Prefs.K_BRIGHTNESS) applyLook()
+        if (key != Prefs.K_ON) applyLook()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,10 +88,10 @@ class OverlayService : Service() {
 
     private fun applyLook() {
         val v = overlay ?: return
-        val red = (255 * Prefs.brightness(this)).toInt().coerceIn(0, 255)
-        v.setBackgroundColor(Color.rgb(red, 0, 0))
+        val prof = Prefs.activeProfile(this)
+        v.setBackgroundColor(prof.overlayColor())
         val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.alpha = Prefs.intensity(this)
+        lp.alpha = prof.intensity
         try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
     }
 
@@ -112,7 +111,7 @@ class OverlayService : Service() {
         lp.gravity = Gravity.TOP or Gravity.START
         lp.x = -300
         lp.y = -300
-        lp.alpha = Prefs.intensity(this)
+        lp.alpha = Prefs.activeProfile(this).intensity
         if (Build.VERSION.SDK_INT >= 28) {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
