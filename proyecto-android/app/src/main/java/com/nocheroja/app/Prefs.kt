@@ -9,7 +9,7 @@ data class Profile(
     val name: String,
     val hue: Float,        // 0..360
     val sat: Float,        // 0..1 (1 = color puro, menos = más claro)
-    val intensity: Float,  // opacidad de la capa (Prefs.MIN_INTENSITY..MAX_INTENSITY)
+    val intensity: Float,  // opacidad de la capa (Prefs.MIN_INTENSITY..MAX_INTENSITY_FULL)
     val brightness: Float  // 0..1, oscurece el color del filtro
 ) {
     /** Color opaco del filtro (la opacidad se aplica a la ventana, no al color). */
@@ -24,10 +24,13 @@ object Prefs {
     private const val FILE = "noche_roja"
     const val K_ON = "on"
     const val K_ACTIVE = "active"
+    const val K_FULL = "full"
     const val COUNT = 4
 
-    /** Android 12+ deja de pasar los toques a las apps si una superposición supera 0,8 de opacidad. */
-    const val MAX_INTENSITY = 0.8f
+    /** Superposición normal: Android 12+ bloquea los toques hacia otras apps por encima de 0,8 de opacidad. */
+    const val MAX_INTENSITY_STD = 0.8f
+    /** Capa de accesibilidad: es de confianza, no tiene ese límite. */
+    const val MAX_INTENSITY_FULL = 0.95f
     const val MIN_INTENSITY = 0.2f
     const val MIN_BRIGHTNESS = 0.15f
 
@@ -43,6 +46,10 @@ object Prefs {
     fun isOn(c: Context) = sp(c).getBoolean(K_ON, false)
     fun setOn(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_ON, v).apply()
 
+    /** Preferencia de cubrir también barras (requiere el servicio de accesibilidad; si no está, se usa el modo normal). */
+    fun full(c: Context) = sp(c).getBoolean(K_FULL, true)
+    fun setFull(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_FULL, v).apply()
+
     fun active(c: Context) = sp(c).getInt(K_ACTIVE, 0).coerceIn(0, COUNT - 1)
     fun setActive(c: Context, i: Int) = sp(c).edit().putInt(K_ACTIVE, i.coerceIn(0, COUNT - 1)).apply()
 
@@ -53,7 +60,7 @@ object Prefs {
             name = s.getString("p${i}_name", d.name) ?: d.name,
             hue = s.getFloat("p${i}_hue", d.hue).coerceIn(0f, 360f),
             sat = s.getFloat("p${i}_sat", d.sat).coerceIn(0f, 1f),
-            intensity = s.getFloat("p${i}_int", d.intensity).coerceIn(MIN_INTENSITY, MAX_INTENSITY),
+            intensity = s.getFloat("p${i}_int", d.intensity).coerceIn(MIN_INTENSITY, MAX_INTENSITY_FULL),
             brightness = s.getFloat("p${i}_bri", d.brightness).coerceIn(MIN_BRIGHTNESS, 1f)
         )
     }
