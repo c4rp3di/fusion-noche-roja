@@ -10,15 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.graphics.PixelFormat
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.service.quicksettings.TileService
-import android.util.DisplayMetrics
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 
 /**
@@ -27,18 +23,17 @@ import android.view.WindowManager
  */
 class OverlayService : Service() {
 
-    private lateinit var wm: WindowManager
-    private var overlay: View? = null
+    private var overlay: FilterOverlay? = null
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key != Prefs.K_ON) applyLook()
+        if (key != Prefs.K_ON) overlay?.apply()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        overlay = FilterOverlay(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, Prefs.MAX_INTENSITY_STD)
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(listener)
     }
 
@@ -48,11 +43,11 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
         startInForeground()
-        if (!Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this) || overlay?.show() != true) {
             stopSelf()
             return START_NOT_STICKY
         }
-        showOverlay()
+        running = true
         Prefs.setOn(this, true)
         refreshTile(this)
         return START_NOT_STICKY
@@ -60,74 +55,12 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(listener)
-        removeOverlay()
+        overlay?.hide()
+        overlay = null
+        running = false
         Prefs.setOn(this, false)
         refreshTile(this)
         super.onDestroy()
-    }
-
-    // ---------- capa ----------
-
-    private fun showOverlay() {
-        if (overlay != null) { applyLook(); return }
-        val v = View(this)
-        try {
-            wm.addView(v, layoutParams())
-            overlay = v
-            applyLook()
-        } catch (e: Exception) {
-            // Sin permiso o el sistema la rechaza: apagar limpio
-            stopSelf()
-        }
-    }
-
-    private fun removeOverlay() {
-        overlay?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        overlay = null
-    }
-
-    private fun applyLook() {
-        val v = overlay ?: return
-        val prof = Prefs.activeProfile(this)
-        v.setBackgroundColor(prof.overlayColor())
-        val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.alpha = prof.intensity
-        try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
-    }
-
-    /** Cuadrado más grande que la pantalla: cubre barras, muesca y ambas orientaciones sin tener que reaccionar al giro. */
-    private fun layoutParams(): WindowManager.LayoutParams {
-        val side = maxScreenSide() + 600
-        val lp = WindowManager.LayoutParams(
-            side, side,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = -300
-        lp.y = -300
-        lp.alpha = Prefs.activeProfile(this).intensity
-        if (Build.VERSION.SDK_INT >= 28) {
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-        return lp
-    }
-
-    @Suppress("DEPRECATION")
-    private fun maxScreenSide(): Int {
-        return if (Build.VERSION.SDK_INT >= 30) {
-            val b = wm.maximumWindowMetrics.bounds
-            maxOf(b.width(), b.height())
-        } else {
-            val dm = DisplayMetrics()
-            wm.defaultDisplay.getRealMetrics(dm)
-            maxOf(dm.widthPixels, dm.heightPixels)
-        }
     }
 
     // ---------- notificación en primer plano ----------
@@ -169,7 +102,10 @@ class OverlayService : Service() {
             c.startForegroundService(Intent(c, OverlayService::class.java))
         }
 
+        @Volatile var running = false
+
         fun stop(c: Context) {
+            running = false
             c.stopService(Intent(c, OverlayService::class.java))
             Prefs.setOn(c, false)
             refreshTile(c)
