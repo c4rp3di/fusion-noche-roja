@@ -4,8 +4,9 @@ Misma estructura que Day0, compatible con Fusion: AGP 8.5.0 · Kotlin 1.9.24 · 
 Paquete: `com.nocheroja.app`. Sin red, sin dependencias externas salvo Compose/AndroidX.
 
 ## Qué hace
-- Tile «Noche roja» en ajustes rápidos: un toque enciende/apaga una capa roja sobre toda la pantalla (no intercepta toques).
-- La app (mismo tema rojo que Day0) permite ajustar intensidad y brillo del filtro en vivo, conceder el permiso y pedir añadir el tile.
+- Tile «Noche roja» en ajustes rápidos: un toque enciende/apaga el filtro con el perfil activo (no intercepta toques).
+- Al abrir la app aparece el panel de configuración: 4 perfiles editables (nombre, tono, saturación, intensidad, brillo) con vista previa, atajos de color, botón para mostrar el tile y verificación de permisos (superposición, notificaciones, batería).
+- Los cambios se aplican en vivo. El perfil activo es el que usa el tile.
 - Servicio en primer plano con notificación y botón «Apagar».
 
 ## Primera vez
