@@ -14,6 +14,12 @@ Paquete: `com.nocheroja.app`. Sin red, sin dependencias externas salvo Compose/A
 2. Pulsa «Añadir «Noche roja» al panel» (o, a mano: panel de ajustes rápidos → lápiz → arrastra el tile).
 3. Desde entonces solo usas el tile.
 
+## Cubrir barras de estado y botones (modo completo)
+Android 8+ deja las capas «sobre otras apps» por debajo de la barra de estado y los botones del sistema. Para teñirlas hay que activar el servicio
+«Noche Roja (cubrir barras)» en Ajustes → Accesibilidad (solo dibuja el filtro; no lee la pantalla). En modo completo la intensidad llega al 95 %.
+Si no está activado, se usa el modo normal automáticamente. En Android 13+ con APK instalado a mano puede hacer falta
+Ajustes de la app → ⋮ → «Permitir ajustes restringidos».
+
 ## Notas
-- La opacidad máxima es 0,8: Android 12+ bloquea los toques hacia otras apps si una superposición es más opaca.
+- En modo normal la opacidad máxima es 0,8: Android 12+ bloquea los toques hacia otras apps si una superposición es más opaca.
 - Si el sistema no deja iniciar el servicio desde el tile, el tile abre la app para encenderlo desde allí.
